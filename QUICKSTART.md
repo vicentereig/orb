@@ -14,8 +14,11 @@ go build -o orb ./cmd/orb
 
 ## Check Orb Credentials
 
+On macOS, paste the key once at the hidden prompt. Unset any existing `ORB_API_KEY` and `ORB_BASE_URL` overrides to use Keychain. For CI or other platforms, provide `ORB_API_KEY` through the environment and skip the auth commands.
+
 ```sh
-export ORB_API_KEY="..."
+./orb auth login
+./orb auth status
 ./orb ping
 ```
 

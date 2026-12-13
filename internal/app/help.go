@@ -48,7 +48,7 @@ func (a *App) Help(topic string) string {
 }
 
 func helpDocument() HelpDocument {
-	topics := []string{"customers", "subscriptions", "plans", "prices", "metrics", "invoices", "credit-notes", "events", "alerts", "examples"}
+	topics := []string{"auth", "investigate", "customers", "subscriptions", "plans", "prices", "metrics", "invoices", "credit-notes", "events", "alerts", "examples"}
 	commands := []HelpCommand{
 		{Name: "version", Summary: "Print CLI version information.", Examples: []string{"orb version"}},
 		{Name: "ping", Summary: "Check Orb API connectivity and credentials.", Examples: []string{"orb ping"}},
@@ -74,7 +74,7 @@ func helpDocument() HelpDocument {
 		Commands:    commands,
 		Notes: []string{
 			"All commands return a stable JSON envelope with success, data, meta, and error fields.",
-			"Read commands require ORB_API_KEY unless they are version or help commands.",
+			"API commands use --api-key, then ORB_API_KEY, then macOS Keychain. Base URL overrides disable Keychain lookup.",
 			"Use --pretty for formatted JSON; compact JSON is the default for scripts and agents.",
 		},
 	}
@@ -82,6 +82,25 @@ func helpDocument() HelpDocument {
 
 func helpTopics() map[string]HelpTopic {
 	return map[string]HelpTopic{
+		"investigate": {
+			Topic: "investigate",
+			Commands: []HelpCommand{{
+				Name: "investigate", Summary: "Explain a customer's invoices with usage, costs, credits and context.",
+				RequiredFlags: []string{"--customer-id or --external-customer-id", "--from", "--to"},
+				OptionalFlags: flags("--invoice-id", "--currency", "--limit", "--max-pages"),
+			}},
+			Notes: []string{
+				"The start is inclusive and the end exclusive. Dates mean midnight UTC. Invoice date selects invoices unless --invoice-id is supplied.",
+				"Results page automatically, up to 10 pages per collection by default and 50 HTTP attempts overall. Use --timeout for the entire report.",
+				"Exit 0 for complete results, 2 for partial results and 1 for failure. Check meta.incomplete_sections before interpreting empty data.",
+				"Daily usage is periodic. Cost snapshots are cumulative within billing periods and must not be added together.",
+			},
+		},
+		"auth": {Topic: "auth", Commands: []HelpCommand{
+			{Name: "auth login", Summary: "Save or replace the Orb API key in macOS Keychain using a hidden prompt. Use ping to verify."},
+			{Name: "auth status", Summary: "Show whether a key is saved and which source takes precedence."},
+			{Name: "auth logout", Summary: "Delete the saved key locally. Environment credentials remain active."},
+		}},
 		"customers": {
 			Topic: "customers",
 			Commands: []HelpCommand{
@@ -95,7 +114,7 @@ func helpTopics() map[string]HelpTopic {
 		"subscriptions": {
 			Topic: "subscriptions",
 			Commands: []HelpCommand{
-				{Name: "subscriptions list", Summary: "List subscriptions.", OptionalFlags: flags("--customer-id", "--external-customer-id", "--plan-id", "--external-plan-id", "--status", "--created-after", "--created-before", "--limit", "--cursor"), Examples: []string{"orb subscriptions list --customer-id cus_123 --status active"}},
+				{Name: "subscriptions list", Summary: "List subscriptions.", OptionalFlags: flags("--billing-entity-id", "--customer-id", "--external-customer-id", "--plan-id", "--external-plan-id", "--status", "--created-after", "--created-before", "--limit", "--cursor"), Examples: []string{"orb subscriptions list --customer-id cus_123 --status active"}},
 				{Name: "subscriptions get", Summary: "Fetch one subscription.", RequiredFlags: []string{"--id"}, Examples: []string{"orb subscriptions get --id sub_123"}},
 				{Name: "subscriptions usage", Summary: "Fetch subscription usage for a timeframe.", RequiredFlags: []string{"--id", "--from", "--to"}, OptionalFlags: flags("--granularity", "--group-by", "--billable-metric-id", "--first-dimension-key", "--first-dimension-value", "--second-dimension-key", "--second-dimension-value", "--view-mode"), Examples: []string{"orb subscriptions usage --id sub_123 --from 2026-04-01T00:00:00Z --to 2026-05-01T00:00:00Z --granularity day"}},
 				{Name: "subscriptions costs", Summary: "Fetch subscription costs for a timeframe.", RequiredFlags: []string{"--id", "--from", "--to"}, OptionalFlags: flags("--currency", "--view-mode"), Examples: []string{"orb subscriptions costs --id sub_123 --from 2026-04-01T00:00:00Z --to 2026-05-01T00:00:00Z"}},
@@ -119,32 +138,32 @@ func helpTopics() map[string]HelpTopic {
 		"metrics": {
 			Topic: "metrics",
 			Commands: []HelpCommand{
-				{Name: "metrics list", Summary: "List billable metrics.", OptionalFlags: flags("--created-after", "--created-before", "--limit", "--cursor"), Examples: []string{"orb metrics list"}},
+				{Name: "metrics list", Summary: "List billable metrics.", OptionalFlags: flags("--status", "--created-after", "--created-before", "--limit", "--cursor"), Examples: []string{"orb metrics list"}},
 				{Name: "metrics get", Summary: "Fetch one billable metric.", RequiredFlags: []string{"--id"}, Examples: []string{"orb metrics get --id metric_123"}},
 			},
 		},
 		"invoices": {
 			Topic: "invoices",
 			Commands: []HelpCommand{
-				{Name: "invoices list", Summary: "List invoices.", OptionalFlags: flags("--customer-id", "--external-customer-id", "--subscription-id", "--status", "--invoice-date-after", "--invoice-date-before", "--limit", "--cursor"), Examples: []string{"orb invoices list --customer-id cus_123 --status issued"}},
+				{Name: "invoices list", Summary: "List invoices.", OptionalFlags: flags("--billing-entity-id", "--customer-id", "--external-customer-id", "--subscription-id", "--status", "--invoice-date-after", "--invoice-date-before", "--limit", "--cursor"), Examples: []string{"orb invoices list --customer-id cus_123 --status issued"}},
 				{Name: "invoices get", Summary: "Fetch one invoice.", RequiredFlags: []string{"--id"}, Examples: []string{"orb invoices get --id inv_123"}},
-				{Name: "invoices summary", Summary: "List invoice summaries using the same filters as invoices list.", OptionalFlags: flags("--customer-id", "--external-customer-id", "--subscription-id", "--status", "--invoice-date-after", "--invoice-date-before", "--limit", "--cursor"), Examples: []string{"orb invoices summary --customer-id cus_123"}},
+				{Name: "invoices summary", Summary: "List invoice summaries using the same filters as invoices list.", OptionalFlags: flags("--billing-entity-id", "--customer-id", "--external-customer-id", "--subscription-id", "--status", "--invoice-date-after", "--invoice-date-before", "--limit", "--cursor"), Examples: []string{"orb invoices summary --customer-id cus_123"}},
 				{Name: "invoices upcoming", Summary: "Fetch an upcoming invoice for a subscription.", RequiredFlags: []string{"--subscription-id"}, Examples: []string{"orb invoices upcoming --subscription-id sub_123"}},
 			},
 		},
 		"credit-notes": {
 			Topic: "credit-notes",
 			Commands: []HelpCommand{
-				{Name: "credit-notes list", Summary: "List credit notes.", OptionalFlags: flags("--created-after", "--created-before", "--limit", "--cursor"), Examples: []string{"orb credit-notes list --created-after 2026-04-01T00:00:00Z"}},
+				{Name: "credit-notes list", Summary: "List credit notes.", OptionalFlags: flags("--billing-entity-id", "--created-after", "--created-before", "--limit", "--cursor"), Examples: []string{"orb credit-notes list --created-after 2026-04-01T00:00:00Z"}},
 				{Name: "credit-notes get", Summary: "Fetch one credit note.", RequiredFlags: []string{"--id"}, Examples: []string{"orb credit-notes get --id cn_123"}},
 			},
 		},
 		"events": {
 			Topic: "events",
 			Commands: []HelpCommand{
-				{Name: "events search", Summary: "Search known events by explicit event IDs.", RequiredFlags: []string{"--id or --ids-file"}, OptionalFlags: flags("--from", "--to"), Examples: []string{"orb events search --id event_id_1 --id event_id_2", "orb events search --ids-file ./event_ids.txt --from 2026-04-01T00:00:00Z"}},
+				{Name: "events search", Summary: "Search 1–500 known event IDs. The default window is the previous week.", RequiredFlags: []string{"--id or --ids-file"}, OptionalFlags: flags("--from", "--to"), Examples: []string{"orb events search --id event_id_1 --id event_id_2", "orb events search --ids-file ./event_ids.txt --from 2026-04-01T00:00:00Z"}},
 				{Name: "events volume", Summary: "List hourly event ingestion volume.", RequiredFlags: []string{"--from"}, OptionalFlags: flags("--to", "--limit", "--cursor"), Examples: []string{"orb events volume --from 2026-04-01T00:00:00Z --to 2026-04-02T00:00:00Z"}},
-				{Name: "events backfills list", Summary: "List event backfills.", OptionalFlags: flags("--limit", "--cursor"), Examples: []string{"orb events backfills list"}},
+				{Name: "events backfills list", Summary: "List event backfills by customer or status (pending, reflected, pending_revert, reverted).", OptionalFlags: flags("--customer-id", "--status", "--limit", "--cursor"), Examples: []string{"orb events backfills list"}},
 				{Name: "events backfills get", Summary: "Fetch one event backfill.", RequiredFlags: []string{"--id"}, Examples: []string{"orb events backfills get --id backfill_123"}},
 			},
 			Notes: []string{
@@ -182,6 +201,7 @@ func globalHelpFlags() []HelpFlag {
 
 func topicLabel(topic string) string {
 	labels := map[string]string{
+		"investigate":   "customer billing evidence",
 		"customers":     "customers",
 		"subscriptions": "subscriptions",
 		"plans":         "plans",
@@ -209,6 +229,7 @@ func flags(names ...string) []HelpFlag {
 func flagDescription(name string) string {
 	descriptions := map[string]string{
 		"--all":                    "Auto-page through results where supported.",
+		"--billing-entity-id":      "Filter by billing entity ID.",
 		"--billable-metric-id":     "Filter usage to a billable metric ID.",
 		"--created-after":          "Filter records created at or after an RFC3339 timestamp or YYYY-MM-DD date.",
 		"--created-before":         "Filter records created at or before an RFC3339 timestamp or YYYY-MM-DD date.",
@@ -226,6 +247,9 @@ func flagDescription(name string) string {
 		"--group-by":               "Usage grouping key.",
 		"--id":                     "Orb resource ID.",
 		"--ids-file":               "Path to a newline- or comma-separated event ID file.",
+		"--customer-id":            "Orb customer ID.",
+		"--invoice-id":             "Inspect one invoice owned by this customer, even outside the invoice date window.",
+		"--max-pages":              "Maximum pages per collection.",
 		"--include-all-blocks":     "Include all credit blocks.",
 		"--invoice-date-after":     "Filter invoices dated at or after an RFC3339 timestamp or YYYY-MM-DD date.",
 		"--invoice-date-before":    "Filter invoices dated at or before an RFC3339 timestamp or YYYY-MM-DD date.",

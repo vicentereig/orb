@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/vicentereig/orb/internal/app"
 	"github.com/vicentereig/orb/internal/cli"
+	"github.com/vicentereig/orb/internal/investigate"
 	"github.com/vicentereig/orb/internal/orbclient"
 	"github.com/vicentereig/orb/internal/output"
 )
@@ -21,8 +23,10 @@ Usage:
 
 Commands:
   help [topic]                Return structured help for agents and humans
+  auth login|status|logout   Manage the macOS Keychain credential
   version                    Print CLI version information
   ping                       Check Orb API connectivity and credentials
+  investigate                Explain customer invoices and usage for a time window
   customers list|get|costs|credits|credit-ledger
   subscriptions list|get|usage|costs|schedule
   plans list|get
@@ -58,18 +62,57 @@ func main() {
 		os.Exit(1)
 	}
 
-	client := orbclient.New(cmd.Globals.APIKey, cmd.Globals.BaseURL)
-	application := app.New(client, version)
+	result, code, err := run(cmd, systemStore(), promptKey)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, output.Error(err, "auth_error", nil))
+		os.Exit(1)
+	}
+	if cmd.Globals.Pretty {
+		if pretty, err := output.Pretty(result); err == nil {
+			result = pretty
+		}
+	}
 
+	fmt.Println(result)
+	if code != 0 {
+		os.Exit(code)
+	}
+}
+
+func run(cmd cli.Command, store credentials, prompt func() (string, error)) (string, int, error) {
+	switch cmd.Name {
+	case "auth":
+		out, err := auth(cmd, store, prompt)
+		return out, 0, err
+	case "help":
+		return app.New(nil, version).Help(cmd.HelpTopic), 0, nil
+	case "version":
+		return app.New(nil, version).Version(), 0, nil
+	}
+	key, err := resolve(cmd.Globals, store)
+	if err != nil {
+		return "", 1, err
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), cmd.Globals.Timeout)
 	defer cancel()
 
 	var result string
+	code := 0
+	if cmd.Name == "investigate" {
+		result, code = investigate.Run(ctx, cmd, key)
+	} else {
+		result = executeAPI(ctx, app.New(orbclient.New(key, cmd.Globals.BaseURL), version), cmd)
+	}
+	encoded, _ := json.Marshal(key)
+	if strings.Contains(result, key) || strings.Contains(result, string(encoded[1:len(encoded)-1])) {
+		return "", 1, fmt.Errorf("response contained the API key and was suppressed")
+	}
+	return result, code, nil
+}
+
+func executeAPI(ctx context.Context, application *app.App, cmd cli.Command) string {
+	var result string
 	switch cmd.Name {
-	case "help":
-		result = application.Help(cmd.HelpTopic)
-	case "version":
-		result = application.Version()
 	case "ping":
 		result = application.Ping(ctx)
 	case "customers":
@@ -88,13 +131,7 @@ func main() {
 		result = output.Error(fmt.Errorf("unknown command: %s", cmd.Name), "usage_error", nil)
 	}
 
-	if cmd.Globals.Pretty {
-		if pretty, err := output.Pretty(result); err == nil {
-			result = pretty
-		}
-	}
-
-	fmt.Println(result)
+	return result
 }
 
 func executeCustomers(ctx context.Context, application *app.App, cmd cli.Command) string {
@@ -140,6 +177,7 @@ func executeSubscriptions(ctx context.Context, application *app.App, cmd cli.Com
 	switch cmd.Operation {
 	case "list":
 		return application.ListSubscriptions(ctx, app.SubscriptionListParams{
+			BillingEntityID:    cmd.BillingEntityID,
 			Limit:              cmd.Globals.Limit,
 			Cursor:             cmd.Globals.Cursor,
 			CreatedAfter:       cmd.CreatedAfter,
@@ -210,6 +248,7 @@ func executeCatalog(ctx context.Context, application *app.App, cmd cli.Command) 
 		switch cmd.Operation {
 		case "list":
 			return application.ListMetrics(ctx, app.CatalogListParams{
+				Status:        cmd.Status,
 				Limit:         cmd.Globals.Limit,
 				Cursor:        cmd.Globals.Cursor,
 				CreatedAfter:  cmd.CreatedAfter,
@@ -226,6 +265,7 @@ func executeBilling(ctx context.Context, application *app.App, cmd cli.Command) 
 	switch cmd.Resource {
 	case "invoices":
 		params := app.InvoiceListParams{
+			BillingEntityID:    cmd.BillingEntityID,
 			Limit:              cmd.Globals.Limit,
 			Cursor:             cmd.Globals.Cursor,
 			CustomerID:         cmd.CustomerID,
@@ -249,10 +289,11 @@ func executeBilling(ctx context.Context, application *app.App, cmd cli.Command) 
 		switch cmd.Operation {
 		case "list":
 			return application.ListCreditNotes(ctx, app.CatalogListParams{
-				Limit:         cmd.Globals.Limit,
-				Cursor:        cmd.Globals.Cursor,
-				CreatedAfter:  cmd.CreatedAfter,
-				CreatedBefore: cmd.CreatedBefore,
+				BillingEntityID: cmd.BillingEntityID,
+				Limit:           cmd.Globals.Limit,
+				Cursor:          cmd.Globals.Cursor,
+				CreatedAfter:    cmd.CreatedAfter,
+				CreatedBefore:   cmd.CreatedBefore,
 			})
 		case "get":
 			return application.GetCreditNote(ctx, cmd.ID)
@@ -281,7 +322,7 @@ func executeEvents(ctx context.Context, application *app.App, cmd cli.Command) s
 			To:     cmd.To,
 		})
 	case "backfills-list":
-		return application.ListEventBackfills(ctx, app.PageParams{Limit: cmd.Globals.Limit, Cursor: cmd.Globals.Cursor})
+		return application.ListEventBackfills(ctx, app.BackfillListParams{CustomerID: cmd.CustomerID, Status: cmd.Status, Limit: cmd.Globals.Limit, Cursor: cmd.Globals.Cursor})
 	case "backfills-get":
 		return application.GetEventBackfill(ctx, cmd.ID)
 	default:

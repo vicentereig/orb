@@ -22,6 +22,8 @@ type GlobalOptions struct {
 }
 
 type Command struct {
+	InvoiceID            string
+	BillingEntityID      string
 	Name                 string
 	Resource             string
 	Operation            string
@@ -117,6 +119,16 @@ func Parse(args []string) (Command, error) {
 		}
 		cmd.Globals = globals
 		return cmd, nil
+	case "investigate":
+		return parseInvestigation(remaining[1:], globals)
+	case "auth":
+		if len(remaining) != 2 || (remaining[1] != "login" && remaining[1] != "status" && remaining[1] != "logout") {
+			return Command{}, errors.New("expected auth login, status or logout")
+		}
+		if globals.APIKey != "" {
+			return Command{}, errors.New("auth does not accept --api-key")
+		}
+		return Command{Name: "auth", Operation: remaining[1], Globals: globals}, nil
 	case "ping":
 		return Command{Name: "ping", Operation: "ping", Globals: globals}, nil
 	case "customers":
@@ -359,7 +371,7 @@ func parseSubscriptionFlags(cmd *Command, args []string) error {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
-		case "--id", "--customer-id", "--external-customer-id", "--plan-id", "--external-plan-id", "--status", "--created-after", "--created-before", "--from", "--to", "--currency", "--view-mode", "--granularity", "--group-by", "--billable-metric-id", "--first-dimension-key", "--first-dimension-value", "--second-dimension-key", "--second-dimension-value", "--start-after", "--start-before":
+		case "--billing-entity-id", "--id", "--customer-id", "--external-customer-id", "--plan-id", "--external-plan-id", "--status", "--created-after", "--created-before", "--from", "--to", "--currency", "--view-mode", "--granularity", "--group-by", "--billable-metric-id", "--first-dimension-key", "--first-dimension-value", "--second-dimension-key", "--second-dimension-value", "--start-after", "--start-before":
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s requires a value", arg)
 			}
@@ -382,6 +394,11 @@ func parseSubscriptionFlags(cmd *Command, args []string) error {
 
 func setSubscriptionFlag(cmd *Command, name, value string) error {
 	switch name {
+	case "--billing-entity-id":
+		if cmd.Operation != "list" || value == "" {
+			return errors.New("--billing-entity-id requires a value and applies to subscriptions list, credit-notes list, invoices list or invoices summary")
+		}
+		cmd.BillingEntityID = value
 	case "--id":
 		cmd.ID = value
 	case "--customer-id":
@@ -487,22 +504,13 @@ func parseCatalogFlags(resource string, cmd *Command, args []string) error {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
-		case "--id", "--external-id", "--created-after", "--created-before":
+		case "--status", "--id", "--external-id", "--created-after", "--created-before":
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s requires a value", arg)
 			}
 			if err := setCatalogFlag(resource, cmd, arg, args[i+1]); err != nil {
 				return err
 			}
-			i++
-		case "--status":
-			if resource != "plans" {
-				return fmt.Errorf("%s does not support --status", resource)
-			}
-			if i+1 >= len(args) {
-				return fmt.Errorf("%s requires a value", arg)
-			}
-			cmd.Status = args[i+1]
 			i++
 		default:
 			if name, value, ok := strings.Cut(arg, "="); ok {
@@ -545,7 +553,7 @@ func setCatalogFlag(resource string, cmd *Command, name, value string) error {
 		}
 		cmd.CreatedBefore = &t
 	case "--status":
-		if resource != "plans" {
+		if (resource != "plans" && resource != "metrics") || cmd.Operation != "list" || value == "" {
 			return fmt.Errorf("%s does not support --status", resource)
 		}
 		cmd.Status = value
@@ -588,7 +596,7 @@ func parseBillingFlags(resource string, cmd *Command, args []string) error {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
-		case "--id", "--created-after", "--created-before", "--customer-id", "--external-customer-id", "--subscription-id", "--status", "--invoice-date-after", "--invoice-date-before":
+		case "--billing-entity-id", "--id", "--created-after", "--created-before", "--customer-id", "--external-customer-id", "--subscription-id", "--status", "--invoice-date-after", "--invoice-date-before":
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s requires a value", arg)
 			}
@@ -617,6 +625,11 @@ func setBillingFlag(resource string, cmd *Command, name, value string) error {
 		}
 	}
 	switch name {
+	case "--billing-entity-id":
+		if cmd.Operation != "list" && cmd.Operation != "summary" || value == "" {
+			return errors.New("--billing-entity-id requires a value and applies to subscriptions list, credit-notes list, invoices list or invoices summary")
+		}
+		cmd.BillingEntityID = value
 	case "--id":
 		cmd.ID = value
 	case "--customer-id":
@@ -708,7 +721,7 @@ func parseEventFlags(cmd *Command, args []string) error {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch arg {
-		case "--id", "--ids-file", "--from", "--to":
+		case "--customer-id", "--status", "--id", "--ids-file", "--from", "--to":
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s requires a value", arg)
 			}
@@ -730,6 +743,28 @@ func parseEventFlags(cmd *Command, args []string) error {
 }
 
 func setEventFlag(cmd *Command, name, value string) error {
+	if cmd.Operation == "volume" && (name == "--id" || name == "--ids-file") || cmd.Operation == "backfills-get" && name != "--id" {
+		return fmt.Errorf("unsupported event option %s", name)
+	}
+	if cmd.Operation == "backfills-list" {
+		if value == "" {
+			return fmt.Errorf("%s requires a value", name)
+		}
+		switch name {
+		case "--customer-id":
+			cmd.CustomerID = value
+		case "--status":
+			switch value {
+			case "pending", "reflected", "pending_revert", "reverted":
+				cmd.Status = value
+			default:
+				return errors.New("expected pending, reflected, pending_revert or reverted for backfill status")
+			}
+		default:
+			return fmt.Errorf("events backfills list does not support %s", name)
+		}
+		return nil
+	}
 	switch name {
 	case "--id":
 		if cmd.Operation == "search" {

@@ -1,0 +1,21 @@
+{
+  "data": [
+    {
+      "id": "inv_2",
+      "customer": {"id": "cus_1", "email": "omit-me"},
+      "subscription": {"id": "sub_1"},
+      "invoice_number": "00002",
+      "status": "paid",
+      "currency": "USD",
+      "invoice_date": "2026-03-26T00:00:00Z",
+      "service_period_start": "2026-02-26T00:00:00Z",
+      "service_period_end": "2026-03-26T00:00:00Z",
+      "amount_due": "0.00",
+      "subtotal": "20.00",
+      "total": "18.00",
+      "hosted_invoice_url": "omit-me",
+      "line_items": [{"id":"line_1","name":"API usage","quantity":9007199254740993.125,"amount":"18.00","credits_applied":"2.00","start_date":"2026-02-26T00:00:00Z","end_date":"2026-03-26T00:00:00Z","price":{"id":"price_1","billable_metric":{"id":"metric_1"}}}]
+    }
+  ],
+  "pagination_metadata":{"has_more":true,"next_cursor":"page-2"}
+}

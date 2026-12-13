@@ -34,7 +34,7 @@ type OrbClient interface {
 	GetCreditNote(ctx context.Context, creditNoteID string) (interface{}, error)
 	SearchEvents(ctx context.Context, params EventSearchParams) (interface{}, error)
 	ListEventVolume(ctx context.Context, params EventVolumeParams) (interface{}, error)
-	ListEventBackfills(ctx context.Context, params PageParams) (Page, error)
+	ListEventBackfills(ctx context.Context, params BackfillListParams) (Page, error)
 	GetEventBackfill(ctx context.Context, backfillID string) (interface{}, error)
 	ListAlerts(ctx context.Context, params AlertListParams) (Page, error)
 	GetAlert(ctx context.Context, alertID string) (interface{}, error)
@@ -55,6 +55,13 @@ type CustomerIdentity struct {
 type ResourceIdentity struct {
 	ID         string
 	ExternalID string
+}
+
+type BackfillListParams struct {
+	Limit      int
+	Cursor     string
+	CustomerID string
+	Status     string
 }
 
 type PageParams struct {
@@ -92,6 +99,7 @@ type CustomerCreditLedgerParams struct {
 }
 
 type SubscriptionListParams struct {
+	BillingEntityID    string
 	Limit              int
 	Cursor             string
 	CreatedAfter       *time.Time
@@ -124,14 +132,16 @@ type SubscriptionScheduleParams struct {
 }
 
 type CatalogListParams struct {
-	Limit         int
-	Cursor        string
-	CreatedAfter  *time.Time
-	CreatedBefore *time.Time
-	Status        string
+	BillingEntityID string
+	Limit           int
+	Cursor          string
+	CreatedAfter    *time.Time
+	CreatedBefore   *time.Time
+	Status          string
 }
 
 type InvoiceListParams struct {
+	BillingEntityID    string
 	Limit              int
 	Cursor             string
 	CustomerID         string
@@ -411,6 +421,9 @@ func (a *App) SearchEvents(ctx context.Context, params EventSearchParams) string
 	if len(params.IDs) == 0 {
 		return output.Error(errors.New("--id or --ids-file required"), "usage_error", meta("events", "search"))
 	}
+	if len(params.IDs) > 500 {
+		return output.Error(errors.New("events search accepts at most 500 IDs"), "usage_error", meta("events", "search"))
+	}
 	res, err := a.client.SearchEvents(ctx, params)
 	if err != nil {
 		return output.Error(err, "api_error", meta("events", "search"))
@@ -429,7 +442,7 @@ func (a *App) ListEventVolume(ctx context.Context, params EventVolumeParams) str
 	return output.Success(res, meta("events", "volume"))
 }
 
-func (a *App) ListEventBackfills(ctx context.Context, params PageParams) string {
+func (a *App) ListEventBackfills(ctx context.Context, params BackfillListParams) string {
 	page, err := a.client.ListEventBackfills(ctx, params)
 	if err != nil {
 		return output.Error(err, "api_error", meta("events", "backfills-list"))

@@ -13,7 +13,10 @@ permissions:
 jobs:
   tests:
     name: Run tests
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -25,3 +28,7 @@ jobs:
 
       - name: Go test
         run: go test ./...
+
+      - name: Test release scripts with a simulated tap
+        if: runner.os == 'Linux'
+        run: ruby .github/tests/release.rb

@@ -24,10 +24,10 @@ Pushing a `v*` tag triggers `.github/workflows/release.yml`.
    - `orb-darwin-amd64.tar.gz`
    - `orb-darwin-arm64.tar.gz`
    - `orb-windows-amd64.zip`
-4. Generates `checksums.txt`.
+4. Verifies all five archives against their build checksums and generates a sorted `checksums.txt`.
 5. Signs archives and checksums with Sigstore cosign through GitHub OIDC.
 6. Publishes a GitHub Release.
-7. Updates `vicentereig/homebrew-tap` formula `orb.rb`.
+7. For stable `vX.Y.Z` tags, downloads the published manifest with `gh`, verifies its digest against the publish job, and updates `Formula/orb.rb` in `vicentereig/homebrew-tap`. An unchanged formula skips the commit.
 
 ## Homebrew
 
@@ -37,7 +37,13 @@ After release:
 brew install vicentereig/tap/orb
 ```
 
-The release workflow expects `HOMEBREW_TAP_TOKEN` to have push access to `vicentereig/homebrew-tap`.
+### Release credentials
+
+GitHub Actions supplies the token for the Orb release. Only the publish job has repository write and OIDC permissions. The final tap step uses the separate Actions secret `HOMEBREW_TAP_TOKEN` from `vicentereig/orb`. It reads the existing formula and commits through [GitHub’s Contents API](https://docs.github.com/en/rest/repos/contents#create-or-update-file-contents), passing the file SHA to detect concurrent changes.
+
+To rotate the secret, use a fine-grained token scoped to `vicentereig/homebrew-tap` with Contents read and write access. The account must be able to update the default branch. Run `gh secret set HOMEBREW_TAP_TOKEN --repo vicentereig/orb` and enter the token at the hidden prompt. Keep token values out of command arguments and workflow files.
+
+If the tap step fails after publication, check the token expiry, repository grant and branch rules. Rerun the failed job after correcting access. The local check `ruby .github/tests/release.rb` uses synthetic archives and a simulated GitHub CLI. It never writes to GitHub.
 
 ## Go Install
 

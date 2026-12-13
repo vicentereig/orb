@@ -2,6 +2,7 @@ package orbclient
 
 import (
 	"context"
+	"net/http"
 
 	orbsdk "github.com/orbcorp/orb-go"
 	"github.com/orbcorp/orb-go/option"
@@ -14,7 +15,14 @@ type Client struct {
 }
 
 func New(apiKey, baseURL string) *Client {
-	opts := []option.RequestOption{}
+	return newClient(apiKey, baseURL, nil)
+}
+
+func newClient(apiKey, baseURL string, transport http.RoundTripper) *Client {
+	opts := []option.RequestOption{option.WithHTTPClient(&http.Client{
+		Transport:     transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	})}
 	if apiKey != "" {
 		opts = append(opts, option.WithAPIKey(apiKey))
 	}
@@ -159,7 +167,7 @@ func (c *Client) ListInvoices(ctx context.Context, params app.InvoiceListParams)
 }
 
 func (c *Client) GetInvoice(ctx context.Context, invoiceID string) (interface{}, error) {
-	return c.orb.Invoices.Fetch(ctx, invoiceID)
+	return c.orb.Invoices.Fetch(ctx, invoiceID, orbsdk.InvoiceFetchParams{})
 }
 
 func (c *Client) ListInvoiceSummary(ctx context.Context, params app.InvoiceListParams) (app.Page, error) {
@@ -194,7 +202,7 @@ func (c *Client) ListEventVolume(ctx context.Context, params app.EventVolumePara
 	return c.orb.Events.Volume.List(ctx, eventVolumeParams(params))
 }
 
-func (c *Client) ListEventBackfills(ctx context.Context, params app.PageParams) (app.Page, error) {
+func (c *Client) ListEventBackfills(ctx context.Context, params app.BackfillListParams) (app.Page, error) {
 	page, err := c.orb.Events.Backfills.List(ctx, eventBackfillListParams(params))
 	if err != nil {
 		return app.Page{}, err
@@ -345,6 +353,9 @@ func customerCreditLedgerByExternalIDParams(params app.CustomerCreditLedgerParam
 
 func subscriptionListParams(params app.SubscriptionListParams) orbsdk.SubscriptionListParams {
 	var q orbsdk.SubscriptionListParams
+	if params.BillingEntityID != "" {
+		q.BillingEntityID = orbsdk.F(params.BillingEntityID)
+	}
 	if params.Limit > 0 {
 		q.Limit = orbsdk.F(int64(params.Limit))
 	}
@@ -358,10 +369,10 @@ func subscriptionListParams(params app.SubscriptionListParams) orbsdk.Subscripti
 		q.CreatedAtLte = orbsdk.F(*params.CreatedBefore)
 	}
 	if params.CustomerID != "" {
-		q.CustomerID = orbsdk.F([]string{params.CustomerID})
+		q.CustomerID = orbsdk.F[orbsdk.SubscriptionListParamsCustomerIDUnion](orbsdk.SubscriptionListParamsCustomerIDArray{params.CustomerID})
 	}
 	if params.ExternalCustomerID != "" {
-		q.ExternalCustomerID = orbsdk.F([]string{params.ExternalCustomerID})
+		q.ExternalCustomerID = orbsdk.F[orbsdk.SubscriptionListParamsExternalCustomerIDUnion](orbsdk.SubscriptionListParamsExternalCustomerIDArray{params.ExternalCustomerID})
 	}
 	if params.PlanID != "" {
 		q.PlanID = orbsdk.F(params.PlanID)
@@ -370,7 +381,7 @@ func subscriptionListParams(params app.SubscriptionListParams) orbsdk.Subscripti
 		q.ExternalPlanID = orbsdk.F(params.ExternalPlanID)
 	}
 	if params.Status != "" {
-		q.Status = orbsdk.F(orbsdk.SubscriptionListParamsStatus(params.Status))
+		q.Status = orbsdk.F[orbsdk.SubscriptionListParamsStatusUnion](orbsdk.SubscriptionStatusFilter(params.Status))
 	}
 	return q
 }
@@ -477,6 +488,9 @@ func priceListParams(params app.PageParams) orbsdk.PriceListParams {
 
 func metricListParams(params app.CatalogListParams) orbsdk.MetricListParams {
 	var q orbsdk.MetricListParams
+	if params.Status != "" {
+		q.Status = orbsdk.F(orbsdk.MetricListParamsStatus(params.Status))
+	}
 	if params.Limit > 0 {
 		q.Limit = orbsdk.F(int64(params.Limit))
 	}
@@ -494,6 +508,9 @@ func metricListParams(params app.CatalogListParams) orbsdk.MetricListParams {
 
 func invoiceListParams(params app.InvoiceListParams) orbsdk.InvoiceListParams {
 	var q orbsdk.InvoiceListParams
+	if params.BillingEntityID != "" {
+		q.BillingEntityID = orbsdk.F(params.BillingEntityID)
+	}
 	if params.Limit > 0 {
 		q.Limit = orbsdk.F(int64(params.Limit))
 	}
@@ -510,7 +527,7 @@ func invoiceListParams(params app.InvoiceListParams) orbsdk.InvoiceListParams {
 		q.SubscriptionID = orbsdk.F(params.SubscriptionID)
 	}
 	if params.Status != "" {
-		q.Status = orbsdk.F([]orbsdk.InvoiceListParamsStatus{orbsdk.InvoiceListParamsStatus(params.Status)})
+		q.Status = orbsdk.F[orbsdk.InvoiceListParamsStatusUnion](orbsdk.InvoiceStatusFilter(params.Status))
 	}
 	if params.InvoiceDateAfter != nil {
 		q.InvoiceDateGte = orbsdk.F(*params.InvoiceDateAfter)
@@ -523,6 +540,9 @@ func invoiceListParams(params app.InvoiceListParams) orbsdk.InvoiceListParams {
 
 func invoiceSummaryParams(params app.InvoiceListParams) orbsdk.InvoiceListSummaryParams {
 	var q orbsdk.InvoiceListSummaryParams
+	if params.BillingEntityID != "" {
+		q.BillingEntityID = orbsdk.F(params.BillingEntityID)
+	}
 	if params.Limit > 0 {
 		q.Limit = orbsdk.F(int64(params.Limit))
 	}
@@ -539,7 +559,7 @@ func invoiceSummaryParams(params app.InvoiceListParams) orbsdk.InvoiceListSummar
 		q.SubscriptionID = orbsdk.F(params.SubscriptionID)
 	}
 	if params.Status != "" {
-		q.Status = orbsdk.F(orbsdk.InvoiceListSummaryParamsStatus(params.Status))
+		q.Status = orbsdk.F[orbsdk.InvoiceListSummaryParamsStatusUnion](orbsdk.InvoiceStatusFilter(params.Status))
 	}
 	if params.InvoiceDateAfter != nil {
 		q.InvoiceDateGte = orbsdk.F(*params.InvoiceDateAfter)
@@ -552,6 +572,9 @@ func invoiceSummaryParams(params app.InvoiceListParams) orbsdk.InvoiceListSummar
 
 func creditNoteListParams(params app.CatalogListParams) orbsdk.CreditNoteListParams {
 	var q orbsdk.CreditNoteListParams
+	if params.BillingEntityID != "" {
+		q.BillingEntityID = orbsdk.F(params.BillingEntityID)
+	}
 	if params.Limit > 0 {
 		q.Limit = orbsdk.F(int64(params.Limit))
 	}
@@ -598,8 +621,14 @@ func eventVolumeParams(params app.EventVolumeParams) orbsdk.EventVolumeListParam
 	return q
 }
 
-func eventBackfillListParams(params app.PageParams) orbsdk.EventBackfillListParams {
+func eventBackfillListParams(params app.BackfillListParams) orbsdk.EventBackfillListParams {
 	var q orbsdk.EventBackfillListParams
+	if params.CustomerID != "" {
+		q.CustomerID = orbsdk.F(params.CustomerID)
+	}
+	if params.Status != "" {
+		q.Status = orbsdk.F(orbsdk.EventBackfillListParamsStatus(params.Status))
+	}
 	if params.Limit > 0 {
 		q.Limit = orbsdk.F(int64(params.Limit))
 	}

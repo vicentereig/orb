@@ -1,6 +1,7 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 )
@@ -50,15 +51,11 @@ func marshal(result Result) string {
 }
 
 func Pretty(jsonLine string) (string, error) {
-	var v interface{}
-	if err := json.Unmarshal([]byte(jsonLine), &v); err != nil {
+	var buf bytes.Buffer
+	if err := json.Indent(&buf, []byte(jsonLine), "", "  "); err != nil {
 		return "", err
 	}
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
+	return buf.String(), nil
 }
 
 func redact(s string) string {

@@ -18,18 +18,24 @@ brew install vicentereig/tap/orb
 
 ## Authentication
 
-The CLI uses the same environment variables as `github.com/orbcorp/orb-go`.
+On macOS, run `orb auth login` once and paste the key at the hidden terminal prompt. The CLI saves one key in macOS Keychain. Logging in again replaces it. Use `orb ping` to verify it with Orb. Login itself stays offline.
 
-```sh
-export ORB_API_KEY="..."
-orb ping
-```
+- `orb auth status` reports whether a key is saved and which source is active.
+- `orb auth logout` removes the local entry. It leaves environment variables and the key at Orb unchanged.
 
-Optional:
+An explicit `--api-key` takes precedence over `ORB_API_KEY`, followed by Keychain. Avoid putting secrets in arguments because shell history and process listings may capture them. Remove stale exports if you want to use Keychain. Automation, non-macOS platforms and builds without cgo can use `ORB_API_KEY`.
 
-```sh
-export ORB_BASE_URL="https://api.withorb.com"
-```
+Setting `--base-url` or `ORB_BASE_URL` disables automatic Keychain use. Supply credentials explicitly for an override and include the API version path in the URL.
+
+## Investigate a customer
+
+Run `orb investigate` with exactly one of `--customer-id` or `--external-customer-id`, plus `--from` and `--to`. Start with `data.summary.invoices` for amounts, status and links to usage and ledger entries. Check `meta.incomplete_sections` before interpreting a missing result. Exit code 2 means the JSON report contains partial evidence.
+
+Invoice selection uses invoice date. For a known bill outside the date window, add `--invoice-id`. [Read the investigation guide](docs/search-and-filters.md#investigate-a-customers-bill) for date boundaries, evidence limits and request budgets.
+
+## Search and filters
+
+The [coverage guide](docs/search-and-filters.md) compares CLI filters with the Orb API and explains how to find events.
 
 ## Current Commands
 

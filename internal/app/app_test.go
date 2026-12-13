@@ -121,7 +121,7 @@ func (f fakeClient) ListEventVolume(ctx context.Context, params EventVolumeParam
 	return f.objectResponse, f.err
 }
 
-func (f fakeClient) ListEventBackfills(ctx context.Context, params PageParams) (Page, error) {
+func (f fakeClient) ListEventBackfills(ctx context.Context, params BackfillListParams) (Page, error) {
 	return f.pageResponse, f.err
 }
 
@@ -723,7 +723,7 @@ func TestEventVolumeSuccess(t *testing.T) {
 func TestEventBackfillsSuccess(t *testing.T) {
 	app := New(fakeClient{pageResponse: Page{Data: []map[string]string{{"id": "bf_123"}}, Count: 1}}, "dev")
 
-	result := app.ListEventBackfills(context.Background(), PageParams{Limit: 20})
+	result := app.ListEventBackfills(context.Background(), BackfillListParams{Limit: 20})
 
 	var payload struct {
 		Success bool `json:"success"`
